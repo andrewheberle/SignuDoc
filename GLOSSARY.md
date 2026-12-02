@@ -15,6 +15,6 @@ The proof a browser gives that a person, not a script, is making a
 _Avoid_: Bot protection, captcha, challenge
 
 **Protected request**:
-A request the **Bot check** guards: sign-up, sign-in, password reset, the
-contact form and first-run setup.
+A request the **Bot check** guards: sign-up, sign-in, password reset,
+sending a verification email, the contact form and first-run setup.
 _Avoid_: Sign-in (for all of them), bot-protected route

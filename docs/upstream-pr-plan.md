@@ -154,7 +154,7 @@ Source: commits `bfa5be3` and `fbd5c1d` (the Turnstile parts).
     which is deleted), `src/lib/security/bot-protection.test.ts` (renamed
     from `botid.test.ts`), `src/lib/security/turnstile.ts`,
     `src/lib/security/turnstile.test.ts`, `src/lib/security/turnstile-client.ts`,
-    `src/instrumentation-client.ts`, `e2e/bot-protection.spec.ts`,
+    `src/lib/security/turnstile-client.test.ts`, `src/instrumentation-client.ts`, `e2e/bot-protection.spec.ts`,
     `e2e/support/turnstile-stand-in.ts`, `e2e/support/bot-check.ts`;
   - the import change in `src/app/api/auth/[...all]/route.ts`,
     `src/app/api/contact/route.ts` and `src/app/api/setup/route.ts`;
@@ -167,6 +167,12 @@ Source: commits `bfa5be3` and `fbd5c1d` (the Turnstile parts).
     `e2e/signing-flow.spec.ts`;
   - docs: the "Bot protection" section and the `TURNSTILE_*` row in
     `docs/self-hosting.md`, and the CC6.6 line in `docs/soc2/control-map.md`.
+- **The script has 15 seconds to load,** apart from the 120 for a
+  challenge, and a failed load is tried again on the next request. Without
+  that, a script that stalled held that request and every later one until
+  the page was reloaded (found by Greptile on #303, the fork's merge of
+  v0.9.5 opened against upstream by mistake). `turnstile-client.test.ts`
+  covers it with a stand-in page and mock timers.
 - **Checks:** unit tests, then the e2e suite on Node with and without
   `E2E_TURNSTILE=1`. Say plainly that the e2e tests use a stand-in, and that
   real Turnstile was not reachable from the test machine. Ideally try it
