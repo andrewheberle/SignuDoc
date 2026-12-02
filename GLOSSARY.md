@@ -38,11 +38,32 @@ until it passes again.
 _Avoid_: Failure issue, CI issue
 
 **Release reminder**:
-The open issue that stands for an upstream release the fork has not merged
-yet.
+The open issue that stands for an **Upstream release** the fork has not
+merged yet.
 _Avoid_: Release issue, update pull request
 
 **Unfinished run**:
 A **Daily check** that stopped with no stage failed but not every stage
 succeeded. It neither passes nor fails.
 _Avoid_: Cancelled run (the time limit stops runs too)
+
+### Releases and instances
+
+**Upstream release**:
+A version upstream publishes, such as v0.9.5.
+_Avoid_: Release (on its own)
+
+**Deployment tag**:
+A tag on the fork, named for the **Upstream release** it is built on and a
+count, that deploys to the fork's own **Instance**.
+_Avoid_: Release tag
+
+**Workers release**:
+A **Deployment tag** published for others, with its artefacts, once it has
+deployed.
+_Avoid_: Fork release, release (on its own)
+
+**Instance**:
+One SignuDoc run from this fork on a Cloudflare account, with its own Worker,
+buckets and database.
+_Avoid_: Deployment (that is the act), site

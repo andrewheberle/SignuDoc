@@ -9,11 +9,12 @@ tags.
 
 ## Branches
 
-| Branch                 | What it is                                                                                                                                          |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cloudflare`           | The default branch: upstream plus the Workers target. Every deployment is a tag on it.                                                              |
-| `main`                 | An exact copy of upstream's `main`. Never commit to it. Pull requests for upstream branch from it (see [upstream-pr-plan.md](upstream-pr-plan.md)). |
-| `seal-without-copying` | Upstream pull request #285. Other upstream pull request branches work the same way.                                                                 |
+| Branch                     | What it is                                                                                                                                                                    |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cloudflare`               | The default branch: upstream plus the Workers target. Every deployment is a tag on it.                                                                                        |
+| `main`                     | An exact copy of upstream's `main`. Never commit to it. Pull requests for upstream branch from it (see [upstream-pr-plan.md](upstream-pr-plan.md)).                           |
+| `seal-without-copying`     | Upstream pull request #285. Other upstream pull request branches work the same way.                                                                                           |
+| `sbom-production-packages` | Upstream pull request for a release SBOM that lists every production package (see [When upstream merges the SBOM pull request](#when-upstream-merges-the-sbom-pull-request)). |
 
 To bring `main` up to date: `gh repo sync andrewheberle/SignuDoc --branch main`
 (or "Sync fork" on GitHub), then `git switch main && git pull`.
@@ -27,6 +28,7 @@ its history in line with upstream's.
 | ----------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workers upstream check (`workers-upstream-check.yml`) | Daily at 03:00 Perth, on each push to `cloudflare`, and by hand | Daily and by hand: merges upstream `main` and runs the Worker build and end-to-end suite, keeping the result in the tracking issue, labelled `workers-upstream-check` (see [The daily check's results](#the-daily-checks-results)). Keeps a release reminder, labelled `upstream-release`, open while a release is not merged. On a push: the same checks on the branch as pushed. |
 | Deploy to Cloudflare (`deploy-cloudflare.yml`)        | When a `v*-workers.*` tag is pushed, and by hand                | Unit tests, Worker build, database migrations, deploy. See [Deploying](#deploying).                                                                                                                                                                                                                                                                                                |
+| Workers release (`workers-release.yml`)               | When you publish a release for a deployment tag, and by hand    | Checks the tag has deployed, then attaches its SBOM, source archive, checksums and signed attestations, and heads its notes with the upstream release and the migrations since the previous Workers release. See [Releasing to others](#releasing-to-others).                                                                                                                      |
 | Upstream's CI (`ci.yml`)                              | Pull requests, and pushes to `main`                             | Upstream's Node checks. Harmless here.                                                                                                                                                                                                                                                                                                                                             |
 | Update SignuDoc (`update-signudoc.yml`)               | Weekly                                                          | **Disable it** (see [One-time setup](#one-time-setup)).                                                                                                                                                                                                                                                                                                                            |
 
@@ -132,11 +134,35 @@ failed build leaves the database alone.
   deployment. For an instance deployed by hand again and again, use
   `deploy-from-env.sh` (see [Your own instance](#your-own-instance)).
 
+### Releasing to others
+
+A deployment tag reaches others only when you publish a GitHub Release for
+it, which makes it a Workers release. Publish it once it has run on your
+instance for a while: Releases, Draft a new release, choose the tag,
+Generate release notes, Publish release.
+
+Publishing starts Workers release (`workers-release.yml`). It refuses a tag
+that Deploy to Cloudflare has not deployed, then attaches:
+
+- `signudoc-<version>.cdx.json`: the SBOM, in CycloneDX format. Every
+  package a production install contains, and the OpenNext runtime that runs
+  inside the Worker.
+- `signudoc-<version>.tar.gz`: the tag's source.
+- `SHA256SUMS`, and signed attestations for the files.
+
+It also heads the release notes with the upstream release the tag is built
+on, and the database migrations since the previous Workers release. To make
+a release's files again, or for one published before the workflow existed:
+Actions, Workers release, Run workflow, with the tag. A run replaces the
+files and the header.
+
 ## Your own instance
 
 Anyone can run their own SignuDoc from this fork's releases without keeping
-commits of their own. The code is a release tag on `cloudflare`, and the
-instance's settings are a file outside the repository. If you also deploy
+commits of their own. The code is a Workers release (a deployment tag on
+`cloudflare`, published on the
+[Releases page](https://github.com/andrewheberle/SignuDoc/releases)), and
+the instance's settings are a file outside the repository. If you also deploy
 the tags from GitHub (see [Deploying](#deploying)), that deployment can be
 the instance's staging: take each release to your own instance once it has
 run there.
@@ -195,6 +221,25 @@ Worker, applies the migrations and deploys, naming the Worker version after
 the tag (`npx wrangler versions list --name <its Worker>`). It puts
 `wrangler.jsonc` back whatever happens. It skips the tests, which the tag
 passed before it was released.
+
+### Checking a Workers release
+
+Each Workers release has its SBOM, source archive, checksums and signed
+attestations attached (see [Releasing to others](#releasing-to-others)). To
+check one before deploying it, with the GitHub CLI:
+
+```bash
+gh release download v0.9.5-workers.1 -R andrewheberle/SignuDoc -D release
+cd release && sha256sum -c SHA256SUMS
+gh attestation verify signudoc-0.9.5-workers.1.tar.gz -R andrewheberle/SignuDoc
+gh attestation verify signudoc-0.9.5-workers.1.cdx.json -R andrewheberle/SignuDoc
+```
+
+The attestations show the files were made by this repository's Workers
+release workflow, from the tag's commit. The SBOM lists the npm packages
+that commit ships, to check against security advisories. The notes list
+the database migrations since the previous Workers release: deploying
+applies them, and a rollback does not undo them.
 
 ### Starting it
 
@@ -304,3 +349,15 @@ merge should be clean. If upstream changed them before merging, take
 upstream's side in those files (`git checkout --theirs <file>`). `email.ts`,
 `package.json` and the lockfile also hold this fork's own changes, so
 resolve those by hand.
+
+## When upstream merges the SBOM pull request
+
+Branch `sbom-production-packages` makes upstream's release SBOM list every
+production package, instead of `npm sbom --omit=dev`, which leaves out those
+a development package also depends on. This branch has its four files byte
+for byte: `src/lib/sbom.ts` and its test, `scripts/release-sbom.ts`, and
+`.github/workflows/release-artifacts.yml`, so the merge should be clean. If
+upstream changed them before merging, take upstream's side
+(`git checkout --theirs <file>`) and run `npm test`: `src/lib/workers-sbom.ts`
+builds on `src/lib/sbom.ts`. If upstream declines it, the files stay here as
+the fork's own.

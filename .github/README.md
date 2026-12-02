@@ -38,8 +38,12 @@ relying on it.
   target. Each upstream release is merged into it.
 - **`main`**: an unchanged copy of upstream's `main`.
 - **Releases** are tags on `cloudflare` named
-  `v<upstream version>-workers.<n>`, such as `v0.9.3-workers.1`: the upstream
-  release they include, and this fork's revision of it.
+  `v<upstream version>-workers.<n>`, such as `v0.9.5-workers.1`: the upstream
+  release they include, and this fork's revision of it. Each runs on the
+  fork's own instance before it is published on the
+  [Releases page](https://github.com/andrewheberle/SignuDoc/releases), with
+  an SBOM, its source, checksums and signed attestations. See [Checking a
+  Workers release](../docs/fork-maintenance.md#checking-a-workers-release).
 
 A workflow builds the Worker and runs the end-to-end suite against upstream's
 `main` every day, so a change upstream that breaks the Worker shows up within

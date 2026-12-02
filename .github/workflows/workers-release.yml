@@ -1,0 +1,175 @@
+# Fork-only. Do not include it in any upstream pull request.
+#
+# Makes a Workers release. When you publish a GitHub Release for a
+# deployment tag, it attaches these to it, as upstream's Release artifacts
+# does for upstream releases (that workflow skips itself in this fork):
+#
+# - signudoc-<version>.cdx.json: the SBOM, in CycloneDX format. Every package
+#   a production install contains, and the OpenNext runtime that runs inside
+#   the Worker (src/lib/workers-sbom.ts).
+# - signudoc-<version>.tar.gz: the source of the tagged commit.
+# - SHA256SUMS, and GitHub artifact attestations signed through Sigstore, so
+#   anyone can check the files were made by this workflow from this
+#   repository:
+#     gh attestation verify signudoc-<version>.tar.gz -R andrewheberle/SignuDoc
+#
+# It also heads the release notes with the upstream release the tag is built
+# on, and the database migrations since the previous Workers release (the
+# last one published before it).
+#
+# It refuses a tag not named v<upstream version>-workers.<n>, a tag with no
+# published release, and a tag Deploy to Cloudflare has not deployed: a
+# Workers release has run on the fork's own instance first.
+#
+# Run it by hand (Run workflow, with the tag) to make a release's files
+# again, or for a release published before this workflow existed. The SBOM
+# code comes from the commit this workflow runs from, not from the tag, so
+# that works for any tag. A run replaces the files and the notes header an
+# earlier run made.
+#
+# See docs/fork-maintenance.md, "Checking a Workers release".
+
+name: Workers release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Deployment tag of a published release, such as v0.9.5-workers.1
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  artefacts:
+    name: Workers release files
+    # Never upstream's own copy, should this file ever get there.
+    if: github.repository != 'NYLLON-SOFTWARE/SignuDoc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: workers-release-${{ github.event.release.tag_name || inputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      # To find the tag's Deploy to Cloudflare runs.
+      actions: read
+      attestations: write
+      # To attach the files and write the notes header.
+      contents: write
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check that the tag can be a Workers release
+        run: |
+          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-workers\.[0-9]+$ ]]; then
+            echo "${TAG} is not a deployment tag (v<upstream version>-workers.<n>), so it cannot be a Workers release." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          # A draft is not found by its tag either.
+          if ! gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --silent; then
+            echo "${TAG} has no published release. Publish one for it first (Releases, Draft a new release)." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          # A Workers release has run on the fork's own instance first.
+          deployed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-cloudflare.yml/runs?branch=${TAG}&status=success&per_page=1" --jq .total_count)"
+          if [ "${deployed}" = "0" ]; then
+            echo "Deploy to Cloudflare has not deployed ${TAG}, so it is not offered to others. Deploy it first, or fix it in a new tag." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.TAG }}
+          # Earlier tags, for the migrations since the previous release.
+          fetch-depth: 0
+          persist-credentials: false
+      # The SBOM code, from this workflow's own commit (see above).
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          path: release-tools
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Make the SBOM and the source archive
+        run: |
+          version="${TAG#v}"
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+          mkdir -p dist
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON release-tools/scripts/cloudflare/workers-sbom.ts "${version}" > "dist/signudoc-${version}.cdx.json"
+          git archive --format=tar.gz --prefix="signudoc-${version}/" -o "dist/signudoc-${version}.tar.gz" HEAD
+          (cd dist && sha256sum -- * > SHA256SUMS)
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: dist/*
+      - uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2.4.0
+        with:
+          subject-path: dist/signudoc-${{ env.VERSION }}.tar.gz
+          sbom-path: dist/signudoc-${{ env.VERSION }}.cdx.json
+      - name: Attach the files to the release
+        run: gh release upload "${TAG}" dist/* --clobber --repo "${GITHUB_REPOSITORY}"
+
+      - name: Head the release notes
+        run: |
+          releases="https://github.com/${GITHUB_REPOSITORY}/releases/tag"
+          upstream="${TAG%%-workers.*}"
+
+          # The previous Workers release: the last published one before this
+          # tag. A deployment tag that was never published does not count.
+          previous="$(
+            gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name' |
+              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-workers\.[0-9]+$' |
+              { cat; echo "${TAG}"; } | sort -uV | grep -B1 -xF "${TAG}" | grep -vxF "${TAG}" || true
+          )"
+
+          if [ -z "${previous}" ]; then
+            count="$(git ls-tree --name-only "${TAG}" db/migrations/ | grep -c '\.sql$' || true)"
+            migrations="The first Workers release: a new instance applies all ${count} database migrations."
+          else
+            # The backticks are Markdown for the notes, not command substitution.
+            # shellcheck disable=SC2016
+            added="$(git diff --name-only --diff-filter=A "${previous}" "${TAG}" -- db/migrations/ | sed 's#^db/migrations/#`#; s#$#`#' | paste -sd ',' - | sed 's/,/, /g')"
+            if [ -z "${added}" ]; then
+              migrations="No database migrations since [${previous}](${releases}/${previous})."
+            else
+              migrations="Database migrations since [${previous}](${releases}/${previous}): ${added}. Deploying applies them, and a rollback does not undo them."
+            fi
+          fi
+
+          start="<!-- workers-release -->"
+          end="<!-- /workers-release -->"
+          work="$(mktemp -d)"
+          {
+            echo "${start}"
+            echo "**SignuDoc ${upstream#v} for Cloudflare Workers**, built on upstream [${upstream}](https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/${upstream})."
+            echo
+            echo "${migrations}"
+            echo
+            echo "Check the files below with \`gh attestation verify <file> -R ${GITHUB_REPOSITORY}\`: see [Checking a Workers release](https://github.com/${GITHUB_REPOSITORY}/blob/cloudflare/docs/fork-maintenance.md#checking-a-workers-release)."
+            echo "${end}"
+            echo
+          } > "${work}/header.md"
+
+          # An earlier run's header is replaced, not repeated.
+          gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.body // ""' > "${work}/body.md"
+          awk -v s="${start}" -v e="${end}" 'index($0, s) { skip = 1 } !skip { print } index($0, e) { skip = 0 }' "${work}/body.md" |
+            sed '/[^[:space:]]/,$!d' > "${work}/rest.md"
+          cat "${work}/header.md" "${work}/rest.md" > "${work}/notes.md"
+
+          id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq .id)"
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${id}" -F "body=@${work}/notes.md" --silent
+          cat "${work}/header.md" >> "$GITHUB_STEP_SUMMARY"
