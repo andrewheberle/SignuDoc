@@ -115,7 +115,7 @@ last. 4 to 9 do not depend on each other, apart from 5 needing 4. 12's
 setting stands alone, and its Workers default needs 3. 11 and 12 came out of
 the first real deployment (see "On Cloudflare's network" in
 cloudflare-workers.md) and must be in before 10, or 10 ships the memory
-failure and the log noise they fix.
+failure and the log noise they fix. 13 stands alone.
 
 ### 1. Seal PDFs without copying them
 
@@ -333,6 +333,25 @@ Workers default from 10 MB to 2 MB.
   loses the completion emails for good, and shows the signer an error
   although they signed. See "What is not done" in cloudflare-workers.md.
   That is worth its own issue upstream.
+
+### 13. List every production package in the release SBOM
+
+Source: branch `sbom-production-packages` (commit `2f6c767`, on upstream
+`main` at `a5927fe`), ready to open. This branch has the same four files.
+
+- **Why upstream wants it:** `npm sbom --omit=dev` leaves out a production
+  package as soon as a development package also depends on it, and what
+  only that package brings in. The SBOM on upstream's v0.9.5 release lists 171 packages and misses 27 that a production install contains, among them `zod` (a direct
+  dependency) and `pg`'s protocol and type parsers. In this fork it also
+  missed `next`, `react`, `react-dom` and `aws4fetch`.
+- **Files:** whole: `src/lib/sbom.ts`, `src/lib/sbom.test.ts`,
+  `scripts/release-sbom.ts`; hunk: `.github/workflows/release-artifacts.yml`
+  (the SBOM line, and a second checkout of the workflow's own commit, so a
+  hand run for v0.9.5 makes its SBOM again).
+- **Checks:** done. Typecheck, lint, format, `npm test` (681), and the SBOM
+  on `main` compared with `npm ci --omit=dev`: every one of the 197
+  packages it installs, and one optional package a development tool
+  installs on Linux.
 
 ## Mixed files
 
