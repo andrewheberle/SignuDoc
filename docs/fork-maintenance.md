@@ -9,12 +9,12 @@ tags.
 
 ## Branches
 
-| Branch                     | What it is                                                                                                                                                                    |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cloudflare`               | The default branch: upstream plus the Workers target. Every deployment is a tag on it.                                                                                        |
-| `main`                     | An exact copy of upstream's `main`. Never commit to it. Pull requests for upstream branch from it (see [upstream-pr-plan.md](upstream-pr-plan.md)).                           |
-| `seal-without-copying`     | Upstream pull request #285. Other upstream pull request branches work the same way.                                                                                           |
-| `sbom-production-packages` | Upstream pull request for a release SBOM that lists every production package (see [When upstream merges the SBOM pull request](#when-upstream-merges-the-sbom-pull-request)). |
+| Branch                     | What it is                                                                                                                                          |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cloudflare`               | The default branch: upstream plus the Workers target. Every deployment is a tag on it.                                                              |
+| `main`                     | An exact copy of upstream's `main`. Never commit to it. Pull requests for upstream branch from it (see [upstream-pr-plan.md](upstream-pr-plan.md)). |
+| `seal-without-copying`     | Upstream pull request #285. Other upstream pull request branches work the same way.                                                                 |
+| `sbom-production-packages` | Upstream pull request #304, for a release SBOM that lists every production package (see [When upstream merges #304](#when-upstream-merges-304)).    |
 
 To bring `main` up to date: `gh repo sync andrewheberle/SignuDoc --branch main`
 (or "Sync fork" on GitHub), then `git switch main && git pull`.
@@ -350,9 +350,10 @@ upstream's side in those files (`git checkout --theirs <file>`). `email.ts`,
 `package.json` and the lockfile also hold this fork's own changes, so
 resolve those by hand.
 
-## When upstream merges the SBOM pull request
+## When upstream merges #304
 
-Branch `sbom-production-packages` makes upstream's release SBOM list every
+Upstream pull request #304 (branch `sbom-production-packages`) makes
+upstream's release SBOM list every
 production package, instead of `npm sbom --omit=dev`, which leaves out those
 a development package also depends on. This branch has its four files byte
 for byte: `src/lib/sbom.ts` and its test, `scripts/release-sbom.ts`, and
