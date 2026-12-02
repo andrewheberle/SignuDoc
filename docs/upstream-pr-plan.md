@@ -334,10 +334,11 @@ Workers default from 10 MB to 2 MB.
   although they signed. See "What is not done" in cloudflare-workers.md.
   That is worth its own issue upstream.
 
-### 13. List every production package in the release SBOM
+### 13. List every production package in the release SBOM (#304)
 
 Source: branch `sbom-production-packages` (commit `2f6c767`, on upstream
-`main` at `a5927fe`), ready to open. This branch has the same four files.
+`main` at `a5927fe`), opened upstream as #304. This branch has the same four
+files.
 
 - **Why upstream wants it:** `npm sbom --omit=dev` leaves out a production
   package as soon as a development package also depends on it, and what
