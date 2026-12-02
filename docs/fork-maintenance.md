@@ -23,12 +23,12 @@ its history in line with upstream's.
 
 ## Workflows
 
-| Workflow                                              | Runs                                                            | Does                                                                                                                                                                                                                                                                                            |
-| ----------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workers upstream check (`workers-upstream-check.yml`) | Daily at 03:00 Perth, on each push to `cloudflare`, and by hand | Daily and by hand: merges upstream `main` and runs the Worker build and end-to-end suite, keeping the result in the issue labelled `workers-upstream-check`. Keeps an issue labelled `upstream-release` open while a release is not merged. On a push: the same checks on the branch as pushed. |
-| Deploy to Cloudflare (`deploy-cloudflare.yml`)        | When a `v*-workers.*` tag is pushed, and by hand                | Unit tests, Worker build, database migrations, deploy. See [Deploying](#deploying).                                                                                                                                                                                                             |
-| Upstream's CI (`ci.yml`)                              | Pull requests, and pushes to `main`                             | Upstream's Node checks. Harmless here.                                                                                                                                                                                                                                                          |
-| Update SignuDoc (`update-signudoc.yml`)               | Weekly                                                          | **Disable it** (see [One-time setup](#one-time-setup)).                                                                                                                                                                                                                                         |
+| Workflow                                              | Runs                                                            | Does                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workers upstream check (`workers-upstream-check.yml`) | Daily at 03:00 Perth, on each push to `cloudflare`, and by hand | Daily and by hand: merges upstream `main` and runs the Worker build and end-to-end suite, keeping the result in the tracking issue, labelled `workers-upstream-check` (see [The daily check's results](#the-daily-checks-results)). Keeps a release reminder, labelled `upstream-release`, open while a release is not merged. On a push: the same checks on the branch as pushed. |
+| Deploy to Cloudflare (`deploy-cloudflare.yml`)        | When a `v*-workers.*` tag is pushed, and by hand                | Unit tests, Worker build, database migrations, deploy. See [Deploying](#deploying).                                                                                                                                                                                                                                                                                                |
+| Upstream's CI (`ci.yml`)                              | Pull requests, and pushes to `main`                             | Upstream's Node checks. Harmless here.                                                                                                                                                                                                                                                                                                                                             |
+| Update SignuDoc (`update-signudoc.yml`)               | Weekly                                                          | **Disable it** (see [One-time setup](#one-time-setup)).                                                                                                                                                                                                                                                                                                                            |
 
 Upstream's other workflows skip themselves outside upstream's repository.
 
@@ -38,6 +38,21 @@ the release was taken in: the daily check's next merge of upstream `main`
 would meet the release's changes a second time and conflict wherever this
 fork changed the same lines. Its pull requests also say that Vercel deploys
 them. Merge releases as below instead.
+
+### The daily check's results
+
+A run of the daily check passes only when every stage succeeds. What it
+does to the tracking issue:
+
+- **Passes:** closes it, if it is open.
+- **Fails** at any stage: opens it, or comments on it if it is open. A
+  Worker build over 15 minutes or an end-to-end suite over 45 is stopped
+  and fails, so a hang is reported too.
+- **Stops early with nothing failed** (cancelled by hand, or by the job's
+  90-minute limit): leaves it as it is, and says so in the run's summary.
+  It neither passes nor fails.
+- **A trial run**, by hand against an upstream ref other than `main`:
+  leaves it as it is, and gives its result in the run's summary only.
 
 ## Taking an upstream release
 

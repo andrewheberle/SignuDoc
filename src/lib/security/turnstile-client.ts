@@ -9,14 +9,21 @@ import { type BotProtectedRoute } from "./botid-routes.ts";
 //
 // The widget is invisible unless Turnstile wants the visitor to do
 // something (appearance "interaction-only"); then it shows in a small box
-// at the foot of the page. If no token can be had (the script is blocked,
-// or the challenge is not passed), the request goes without one and the
-// server refuses it with a message the forms already show.
+// at the foot of the page. If no token can be had (the script is blocked or
+// too slow to arrive, or the challenge is not passed), the request goes
+// without one and the server refuses it with a message the forms already
+// show. A script that failed to load is tried again on the next request.
 
 export const DEFAULT_TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js";
 
 const TOKEN_HEADER = "x-turnstile-token";
+/**
+ * Long enough for the script to arrive on a slow connection. It has its own
+ * limit, apart from the challenge's, because a request that stalls while
+ * loading would otherwise wait forever, and every request after it too.
+ */
+export const SCRIPT_WAIT_MS = 15_000;
 /** Long enough for a person to answer a challenge if one is shown. */
 const TOKEN_WAIT_MS = 120_000;
 const READY_CALLBACK = "__signudocTurnstileReady";
@@ -70,12 +77,43 @@ export function initTurnstile({
   let queue: Promise<unknown> = Promise.resolve();
 
   function loadApi(): Promise<TurnstileApi> {
+    // A script that arrived after an earlier load gave up on it is used as
+    // it is, rather than loading a second copy.
+    if (!api && window.turnstile) {
+      api = Promise.resolve(window.turnstile);
+    }
+
     api ??= new Promise<TurnstileApi>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(
+        () => fail("Turnstile took too long to load."),
+        SCRIPT_WAIT_MS,
+      );
+
+      function settle(): boolean {
+        if (settled) {
+          return false;
+        }
+
+        settled = true;
+        clearTimeout(timer);
+        return true;
+      }
+
+      function fail(message: string) {
+        if (settle()) {
+          // Not remembered, so a later request can try again. While this
+          // load was pending no other could start, so `api` is still it.
+          api = null;
+          reject(new Error(message));
+        }
+      }
+
       window[READY_CALLBACK] = () => {
-        if (window.turnstile) {
+        if (!window.turnstile) {
+          fail("Turnstile loaded without its API.");
+        } else if (settle()) {
           resolve(window.turnstile);
-        } else {
-          reject(new Error("Turnstile loaded without its API."));
         }
       };
 
@@ -86,11 +124,7 @@ export function initTurnstile({
       url.searchParams.set("onload", READY_CALLBACK);
       script.src = url.toString();
       script.async = true;
-      script.onerror = () => {
-        // Not remembered, so a later request can try again.
-        api = null;
-        reject(new Error("Turnstile could not be loaded."));
-      };
+      script.onerror = () => fail("Turnstile could not be loaded.");
       document.head.appendChild(script);
     });
 

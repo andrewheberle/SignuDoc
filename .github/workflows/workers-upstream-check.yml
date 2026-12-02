@@ -12,9 +12,15 @@
 #
 # Nothing here needs a Cloudflare account: workerd and R2 run locally, against
 # the Postgres service below. The result is kept in one issue labelled
-# workers-upstream-check: opened on the first failure, commented on while it
-# keeps failing, and closed when it passes again. Its history is the measure
-# of how much upkeep the Workers target needs.
+# workers-upstream-check (the tracking issue): opened on the first failure,
+# commented on while it keeps failing, and closed when it passes again. Its
+# history is the measure of how much upkeep the Workers target needs.
+#
+# A run passes only when every stage succeeds. One that stops early with no
+# stage failed (cancelled by hand, or by the job's time limit) neither passes
+# nor fails, and leaves the issue as it is. The build and the end-to-end
+# suite have time limits of their own, well inside the job's, so a hang
+# fails that stage and is reported like any other failure.
 #
 # It also notices an upstream release this branch has not merged yet, and
 # keeps one issue labelled upstream-release open until it is merged (see
@@ -26,6 +32,8 @@
 # Scheduled workflows only run on the repository's default branch, so this
 # file must be on the fork's default branch. Run it by hand from the Actions
 # tab ("Run workflow") to test it, optionally against another upstream ref.
+# A run against any ref but main is a trial run: its result is in the run's
+# summary only, since the tracking issue is about upstream main.
 
 name: Workers upstream check
 
@@ -171,10 +179,20 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
           npm test
 
+      # `timeout` turns a hang into a failure of this stage (exit 124, or 137
+      # once killed), which is reported. The job's own time limit would only
+      # cancel the run, and a cancelled run reports nothing. A build takes
+      # about two minutes.
       - name: Worker build
         id: build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: npm run build:cloudflare
+        run: |
+          status=0
+          timeout --kill-after=1m 15m npm run build:cloudflare || status=$?
+          if [ "${status}" -eq 124 ] || [ "${status}" -eq 137 ]; then
+            echo "The Worker build took over 15 minutes and was stopped." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "${status}"
 
       # Cloudflare refuses a Worker over its size limit, and a larger bundle
       # starts more slowly. Recorded each day so growth shows up early.
@@ -193,14 +211,21 @@ jobs:
       # The suite builds the Worker again and serves it with
       # `opennextjs-cloudflare preview`. Wrangler's debug log is kept in the
       # workspace for the scan below: under Playwright, wrangler does not
-      # print the Worker's errors to the console, only to that log.
+      # print the Worker's errors to the console, only to that log. It takes
+      # about six minutes; a hang fails it as the build's does.
       - name: End-to-end suite on the Worker
         id: e2e
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           E2E_TARGET: cloudflare
           WRANGLER_LOG_PATH: ${{ github.workspace }}/wrangler-logs
-        run: npm run test:e2e 2>&1 | tee e2e.log
+        run: |
+          status=0
+          timeout --kill-after=1m 45m npm run test:e2e 2>&1 | tee e2e.log || status=$?
+          if [ "${status}" -eq 124 ] || [ "${status}" -eq 137 ]; then
+            echo "The end-to-end suite took over 45 minutes and was stopped." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "${status}"
 
       - name: Scan the Worker's log
         id: log
@@ -253,12 +278,38 @@ jobs:
             e2e=${{ steps.e2e.outcome }}
             log=${{ steps.log.outcome }}
         run: |
+          # A stage that neither succeeded nor failed was cancelled, or
+          # skipped because the run was.
           failed=""
+          unfinished=""
           for entry in ${OUTCOMES}; do
-            if [ "${entry#*=}" = "failure" ]; then
-              failed="${failed:+${failed}, }${entry%%=*}"
-            fi
+            case "${entry#*=}" in
+              success) ;;
+              failure) failed="${failed:+${failed}, }${entry%%=*}" ;;
+              *) unfinished="${unfinished:+${unfinished}, }${entry%%=*}" ;;
+            esac
           done
+
+          if [ -n "${failed}" ]; then
+            result="failed at ${failed}"
+          elif [ -n "${unfinished}" ]; then
+            result="did not finish (no result from ${unfinished})"
+          else
+            result="passed"
+          fi
+
+          # The tracking issue is about upstream main. A trial run against
+          # another ref says nothing about it.
+          if [ "${UPSTREAM_REF}" != "main" ]; then
+            echo "Trial run against ${UPSTREAM_REF}: ${result}. The tracking issue is about upstream main, so it was left as it is." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Stopped early with nothing failed: it neither passes nor fails.
+          if [ -z "${failed}" ] && [ -n "${unfinished}" ]; then
+            echo "This run ${result}, so the tracking issue was left as it is." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
           run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           upstream="${UPSTREAM_REPO}@${UPSTREAM_SHA:-unknown}"
@@ -273,6 +324,7 @@ jobs:
             --description "The Workers build fails against upstream main" 2>/dev/null || true
           open_issue="$(gh issue list --label "${ISSUE_LABEL}" --state open --json number --jq '.[0].number // empty')"
 
+          # Every stage succeeded.
           if [ -z "${failed}" ]; then
             if [ -n "${open_issue}" ]; then
               gh issue close "${open_issue}" --comment "Passing again with ${upstream}. ${run_url}"
