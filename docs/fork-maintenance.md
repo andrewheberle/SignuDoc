@@ -9,12 +9,18 @@ tags.
 
 ## Branches
 
-| Branch                     | What it is                                                                                                                                          |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cloudflare`               | The default branch: upstream plus the Workers target. Every deployment is a tag on it.                                                              |
-| `main`                     | An exact copy of upstream's `main`. Never commit to it. Pull requests for upstream branch from it (see [upstream-pr-plan.md](upstream-pr-plan.md)). |
-| `seal-without-copying`     | Upstream pull request #285. Other upstream pull request branches work the same way.                                                                 |
-| `sbom-production-packages` | Upstream pull request #304, for a release SBOM that lists every production package (see [When upstream merges #304](#when-upstream-merges-304)).    |
+| Branch       | What it is                                                                                                                                          |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cloudflare` | The default branch: upstream plus the Workers target. Every deployment is a tag on it.                                                              |
+| `main`       | An exact copy of upstream's `main`. Never commit to it. Pull requests for upstream branch from it (see [upstream-pr-plan.md](upstream-pr-plan.md)). |
+
+Both of this fork's own upstream pull requests are merged: #285 (sealing
+without copies, in v0.9.6) and #304 (every production package in the release
+SBOM, in v0.9.7). The files they changed are now upstream's, so if they ever
+conflict, take upstream's side (`git checkout --theirs <file>`) and run
+`npm test`: `src/lib/workers-sbom.ts` builds on `src/lib/sbom.ts`. The
+exceptions are `email.ts`, `package.json` and the lockfile, which also hold
+this fork's own changes: resolve those by hand.
 
 To bring `main` up to date: `gh repo sync andrewheberle/SignuDoc --branch main`
 (or "Sync fork" on GitHub), then `git switch main && git pull`.
@@ -338,27 +344,3 @@ Update SignuDoc workflows: this fork already does that work.
 6. **Make sure only this workflow deploys:** the Worker should not also be
    connected to the repository through Workers Builds in the Cloudflare
    dashboard.
-
-## When upstream merges #285
-
-The release that includes it brings changes this branch already has. The
-seal files under `src/lib/services/` (`pdf-seal.ts`, `seal-identity.ts`,
-`pdf-incremental.ts`, `pdf-revision.ts`, `pdf-finalize.ts` and their tests)
-match #285 exactly, and so does the removal of `@signpdf/signpdf`, so the
-merge should be clean. If upstream changed them before merging, take
-upstream's side in those files (`git checkout --theirs <file>`). `email.ts`,
-`package.json` and the lockfile also hold this fork's own changes, so
-resolve those by hand.
-
-## When upstream merges #304
-
-Upstream pull request #304 (branch `sbom-production-packages`) makes
-upstream's release SBOM list every
-production package, instead of `npm sbom --omit=dev`, which leaves out those
-a development package also depends on. This branch has its four files byte
-for byte: `src/lib/sbom.ts` and its test, `scripts/release-sbom.ts`, and
-`.github/workflows/release-artifacts.yml`, so the merge should be clean. If
-upstream changed them before merging, take upstream's side
-(`git checkout --theirs <file>`) and run `npm test`: `src/lib/workers-sbom.ts`
-builds on `src/lib/sbom.ts`. If upstream declines it, the files stay here as
-the fork's own.
