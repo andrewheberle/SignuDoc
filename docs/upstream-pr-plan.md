@@ -23,9 +23,13 @@ second deployment target this early would add to the maintainer's load.
 
 This fork stays active as the way to run SignuDoc natively on Workers: the
 `cloudflare` branch takes in each upstream release, and deploys go out from
-its tags. [fork-maintenance.md](fork-maintenance.md) has the routine. Review
-the fork's future once pull request 1 (#285) is answered. The rest of this
-file is kept for if and when that changes.
+its tags. [fork-maintenance.md](fork-maintenance.md) has the routine. The
+rest of this file is kept for if and when that changes.
+
+**Update, 2026-12-23:** pull request 1 (#285) was merged on 2026-12-01 and
+released in v0.9.6, and pull request 13 (#304) was merged on 2026-12-04 and
+released in v0.9.7. Both came back here with v0.9.7. The fork's future was
+to be reviewed once #285 was answered, so that review is now due.
 
 ## Before starting
 
@@ -59,8 +63,8 @@ file is kept for if and when that changes.
   commits past v0.9.2, and none touch a file this branch changes.
 - **Changelog: leave it.** The maintainer (kropdx) writes `CHANGELOG.md` in
   the release pull requests; outside pull requests don't touch it.
-- **Pull request 1 is open upstream as [#285](https://github.com/NYLLON-SOFTWARE/SignuDoc/pull/285)**
-  (opened 2026-11-30), from the branch `seal-without-copying`
+- **Pull request 1 went upstream as [#285](https://github.com/NYLLON-SOFTWARE/SignuDoc/pull/285)**
+  (opened 2026-11-30, merged 2026-12-01), from the branch `seal-without-copying`
   (`bfcd075`, from upstream `main` at `6226d3c`), with its description in
   [upstream-drafts/pr-1-seal-without-copying.md](upstream-drafts/pr-1-seal-without-copying.md).
   Every upstream check passes; the "[seal] Long-term validation is
@@ -337,8 +341,8 @@ Workers default from 10 MB to 2 MB.
 ### 13. List every production package in the release SBOM (#304)
 
 Source: branch `sbom-production-packages` (commit `2f6c767`, on upstream
-`main` at `a5927fe`), opened upstream as #304. This branch has the same four
-files.
+`main` at `a5927fe`), merged upstream as #304 on 2026-12-04 and released in
+v0.9.7.
 
 - **Why upstream wants it:** `npm sbom --omit=dev` leaves out a production
   package as soon as a development package also depends on it, and what
